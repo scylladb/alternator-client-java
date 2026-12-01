@@ -22,9 +22,9 @@ test('release entry points expose only their applicable inputs and steps', () =>
   assert.deepEqual(Object.keys(release.on), ['workflow_dispatch']);
   assert.deepEqual(Object.keys(dryRun.on), ['workflow_dispatch']);
   assert.deepEqual(Object.keys(release.on.workflow_dispatch.inputs),
-    ['skip-tests', 'target-tag', 'release-version']);
+    ['release-version']);
   assert.deepEqual(Object.keys(dryRun.on.workflow_dispatch.inputs),
-    ['target-tag', 'release-version']);
+    ['release-version']);
 
   const drySteps = Object.values(dryRun.jobs).flatMap(expanded);
   const drySource = JSON.stringify(drySteps);
@@ -32,7 +32,9 @@ test('release entry points expose only their applicable inputs and steps', () =>
     'action-send-mail', 'gh issue create', 'EMAIL_USERNAME', 'EMAIL_PASSWORD']) {
     assert.ok(!drySource.includes(irrelevant), irrelevant);
   }
-  assert.ok(drySteps.some(step => step.run?.endsWith(' release-dry-run')));
+  assert.ok(drySteps.some(step => step.run === 'python3 scripts/release/pipeline.py preview'));
+  assert.ok(!drySource.includes('secrets.'));
+  assert.equal(Object.keys(dryRun.jobs).length, 1);
   assert.ok(!expanded(release.jobs.release).some(step =>
     step.run?.endsWith(' release-dry-run')));
   assert.ok(expanded(release.jobs.release).some(step => step.run?.endsWith(' release')));
@@ -43,8 +45,7 @@ test('release entry points expose only their applicable inputs and steps', () =>
 
 test('dry-run project tests are mandatory in unsigned validation', () => {
   const [release, dryRun] = workflows;
-  assert.equal(action(release.jobs.validate, 'release-validate').with['skip-tests'],
-    '${{ inputs.skip-tests }}');
+  assert.ok(!Object.hasOwn(action(release.jobs.validate, 'release-validate').with, 'skip-tests'));
   assert.ok(!Object.hasOwn(action(dryRun.jobs.validate, 'release-validate').with,
     'skip-tests'));
   assert.equal(validation.inputs['skip-tests'].default, 'false');
@@ -62,28 +63,34 @@ test('both entry points share validation and preparation across the approval bou
     assert.ok(!validate.concurrency);
     assert.ok(!validate.environment);
     assert.ok(!JSON.stringify(validate).includes('secrets.'));
-    assert.equal(validate.outputs['target-sha'], '${{ steps.target.outputs.target-sha }}');
+    if (release) assert.equal(validate.outputs['target-sha'], '${{ steps.target.outputs.target-sha }}');
     const validateCall = action(validate, 'release-validate');
     assert.equal(validateCall.id, 'target');
-    assert.equal(validateCall.with['target-tag'], '${{ inputs.target-tag }}');
+    assert.equal(validateCall.with['target-tag'], 'main');
     assert.equal(validateCall.with['release-version'], '${{ inputs.release-version }}');
-    assert.equal(release.needs, 'validate');
-    assert.equal(release.environment, 'release');
-    assert.ok(!JSON.stringify(release).includes('gpg-private-key'));
-    assert.ok(!JSON.stringify(release).includes('cache'));
-    assert.deepEqual(release.concurrency,
-      {group: 'alternator-client-java-release', 'cancel-in-progress': false});
-    const prepare = action(release, 'release-prepare');
-    assert.equal(prepare.with['target-sha'], '${{ needs.validate.outputs.target-sha }}');
-    assert.equal(prepare.with['target-tag'], '${{ inputs.target-tag }}');
-    assert.equal(prepare.with['release-version'], '${{ inputs.release-version }}');
-    assert.equal(prepare.with['signing-private-key'], '${{ secrets.GPG_PRIVATE_KEY }}');
-    assert.equal(prepare.with['signing-passphrase'], '${{ secrets.GPG_PASSPHRASE }}');
-    assert.equal(prepare.with['sonatype-token-username'], '${{ secrets.SONATYPE_TOKEN_USERNAME }}');
-    assert.equal(prepare.with['sonatype-token-password'], '${{ secrets.SONATYPE_TOKEN_PASSWORD }}');
+    assert.deepEqual(workflow.concurrency,
+      {group: 'repository-release', 'cancel-in-progress': false});
+    assert.equal(workflow.permissions.contents, 'read');
+    assert.equal(validate.if, "github.ref == 'refs/heads/main'");
+    if (release) {
+      assert.equal(release.needs, 'validate');
+      assert.equal(release.environment, 'release');
+      assert.ok(!JSON.stringify(release).includes('cache'));
+      assert.ok(!release.concurrency);
+      const prepare = action(release, 'release-prepare');
+      assert.equal(prepare.with['target-sha'], '${{ needs.validate.outputs.target-sha }}');
+      assert.equal(prepare.with['target-tag'], 'main');
+      assert.equal(prepare.with['release-version'], '${{ needs.validate.outputs.release-version }}');
+      assert.equal(prepare.with['signing-private-key'], '${{ secrets.GPG_PRIVATE_KEY }}');
+      assert.equal(prepare.with['signing-passphrase'], '${{ secrets.GPG_PASSPHRASE }}');
+      assert.equal(release.steps[0].with.ref, '${{ github.sha }}');
+      assert.equal(release.steps[0].with['persist-credentials'], false);
+      const push = release.steps.find(step => step.name === 'Push changes to SCM');
+      assert.equal(push.env.GH_TOKEN, '${{ github.token }}');
+      assert.equal(push.env.GIT_CONFIG_KEY_0, 'credential.helper');
+    }
     assert.equal(validate.steps[0].with.ref, '${{ github.sha }}');
-    assert.equal(release.steps[0].with.ref, '${{ github.sha }}');
-    for (const job of [validate, release]) {
+    for (const job of [validate, release].filter(Boolean)) {
       const uploads = job.steps.filter(step => step.uses?.startsWith('actions/upload-artifact@'));
       assert.equal(uploads.length, 2);
       assert.deepEqual(uploads.map(step => step.with.path),
@@ -115,7 +122,7 @@ test('release gates recheck blockers and main at each publication boundary', () 
   const publish = releaseSteps.findIndex(step => step.name === 'Perform release');
   assert.equal(releaseSteps[publish - 2].name, 'Recheck for open release blockers');
   assert.equal(releaseSteps[publish - 1].name, 'Recheck main before publication');
-  assert.equal(releaseSteps[publish - 1].if, "inputs.target-tag == 'main'");
+  assert.equal(releaseSteps[publish - 1].if, undefined);
   assert.equal(releaseSteps.filter(step => step.run?.includes('check-blockers.sh')).length, 2);
   assert.equal(validationSteps.filter(step => step.run?.includes('check-blockers.sh')).length, 2);
 });
@@ -182,4 +189,14 @@ test('Java 11 validation includes the existing CCM suite before approval', () =>
   const prepare = preparation.runs.steps.find(step => step.name === 'Prepare release');
   assert.equal(prepare.env.SONATYPE_TOKEN_USERNAME, '${{ inputs.sonatype-token-username }}');
   assert.equal(prepare.env.SONATYPE_TOKEN_PASSWORD, '${{ inputs.sonatype-token-password }}');
+});
+
+
+test('dispatch version inputs use the documented release interface', () => {
+  for (const [index, workflow] of workflows.entries()) {
+    assert.deepEqual(workflow.on.workflow_dispatch.inputs['release-version'], {
+      description: `Version to ${index ? 'preview' : 'release'}, e.g. v1.1.0; leave empty for the next patch`,
+      required: false, type: 'string', default: ''
+    });
+  }
 });

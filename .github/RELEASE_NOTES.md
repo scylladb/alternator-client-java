@@ -40,7 +40,7 @@ Before generating notes:
    this workflow. Inspect complete paginated file metadata, including rename
    origins, uniqueness, and the changed-file count.
 2. Run Actions → Classify release notes on `main` for each candidate PR, or use
-   `gh workflow run label-release-notes.yml --ref main -f pull-request=123`.
+   `gh workflow run label-release-notes.yml --ref main -f pull_request=123`.
 3. Wait for success and confirm the collection and final verification log agree
    on head, base, count, snapshot hash, and the actual omission label.
 4. Recheck candidates immediately before generating notes. Reclassify changed

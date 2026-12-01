@@ -8,15 +8,28 @@ The public certificate in `publisher.asc` is safe to commit and is registered on
 * Identity: `ScyllaDB Publisher (scylladb/alternator-client-java) <publish.code@scylladb.com>`
 * Expiration: `2028-10-19T15:45:32+00:00`
 
-The separate manually dispatched **Release** and **Release dry run** workflows
-each first run a `validate` job on its own runner without production
-signing or package-publishing credentials. It checks the release tooling and
-target policy, then builds the release profile with signing disabled and runs
-the existing CCM integration tests. Only Release exposes `skip-tests`; dry runs
-always run project tests. Release helper tests always run. Both workflows use
-Java 11 and Maven 3.9.16, downloaded with a pinned SHA-512 checksum. The normal
-Java 11/17 CI matrix and Maven coordinates remain unchanged.
-Validation records the exact target commit as a job output.
+The manually dispatched **Release** and **Release dry run** workflows expose the
+single optional `release-version` input. Enter `vX.Y.Z` or leave it
+empty for the next patch after the highest stable release tag. Both native
+`X.Y.Z` and `vX.Y.Z` tags count. Without a stable tag, specify the initial version
+explicitly. An unprefixed
+`X.Y.Z` remains accepted for Maven operators. Validation resolves the version
+once and passes that exact native version to the protected job. Maven coordinates
+and existing Git tags retain `X.Y.Z` without the leading `v`.
+
+Both workflows first run a `validate` job on its own runner without production
+signing or package-publishing credentials. It checks release tooling and target
+policy, builds the release profile with signing disabled, and runs unit and CCM
+integration tests. Tests cannot be skipped from the dispatch form. Both workflows
+use Java 11 and checksum-pinned Maven 3.9.16. Workflow-wide `repository-release`
+concurrency serializes real releases and previews without cancelling active work.
+Validation records the exact target commit and selected version as job outputs.
+
+**Release dry run** ends with an unsigned POM diff and release summary. It uses
+read-only GitHub permissions, no deployment environment or secrets, and never
+stages Maven Central artifacts, signs history, or publishes. For deliberate Central
+staging or historical coordinate recovery, the existing local Make targets remain
+available under the rules below; they are separate from the Actions preview.
 
 The `release` job depends on successful validation and uses a fresh runner. Only
 this job uses the GitHub deployment environment `release`, so approval is requested
@@ -148,23 +161,16 @@ following the repository's recovery instructions.
 
 ## Dispatch and repository prerequisites
 
-Both workflows must be dispatched from `main`. The target accepts `main` or an
-existing `X.Y.Z` tag; the optional version override must also be `X.Y.Z`. For a
-historical tag, validation selects the commit preceding its release commit, and
-all later work uses that exact SHA. The protected runner removes only its local
-tag before Maven prepares local history. Historical targets must pass the current
-credential policy; unsafe old POMs/configuration are rejected. Historical runs
-publish/stage Central artifacts only: they never push replacement history or
-create GitHub Releases. Existing remote tags stay unchanged. Use historical
-targets only for deliberate Central recovery, respecting existing coordinates.
+Both workflows must be dispatched from `main`; dispatching another ref skips all
+jobs. Real releases check all open `release-blocker` issues and PRs with pagination
+before validation, before approval, after approval, and just before publication.
+Dry runs omit blocker checks. The exact remote `main` SHA must still match after
+validation, after approval, and immediately before publication. Advancing or
+rewriting `main` requires a new validation run.
 
-For `main`, the exact remote SHA must still match after validation, after approval,
-and immediately before publication. Advancing or rewriting `main` requires a new
-validation run. Real releases also check all open `release-blocker` issues and PRs
-with pagination before validation, before approval, after approval, and just before
-publication. Dry runs omit blocker checks. Signed work in both workflows shares
-one concurrency group without cancelling an active job. Validation can run in
-parallel; GitHub may replace pending jobs in that group.
+Historical tag recovery remains available through local operations only. Historical
+targets must pass the current credential policy; unsafe old POMs and configuration
+are rejected. Never replace existing remote tags or republish accepted coordinates.
 
 Configure required reviewers, prevent self-review where appropriate, restrict
 `release` deployments to `main`, and grant only the intended operators approval.
@@ -192,15 +198,16 @@ the identity for later verification and GitHub assets. Keep it with the original
 prepared version with the tagged POM's `com.scylladb.alternator:load-balancing`
 coordinates. Never derive release identity with `git describe`.
 
-Real releases explicitly set `release.autopublish=true`. Dry runs explicitly set
-`release.autopublish=false` and **upload real, unpublished Central deployments**.
-They require working Central credentials and signing keys. Inspect and delete the
+Real releases explicitly set `release.autopublish=true`. The local Make
+`release-dry-run` target explicitly sets `release.autopublish=false` and
+**uploads a real, unpublished Central deployment**. It requires working Central
+credentials and signing keys. Inspect and delete the
 staged deployment in the Central portal after testing; staging consumes real
-service resources. Dry runs have a read-only GitHub token, no persisted checkout
-credentials, no SCM push step, and no GitHub Release step.
+service resources. The Actions dry run does not invoke this local staging target.
 
-After successful Central publication, a `main` release pushes the signed commits
-and annotated tag. The helper verifies these six files from
+After successful Central publication, the workflow atomically pushes the signed
+commits and exact annotated release tag. It never pushes unrelated local tags.
+The helper verifies these six files from
 `target/checkout/target` using only the pinned public certificate before uploading:
 
 * `load-balancing-X.Y.Z.jar` and `.jar.asc`
@@ -211,7 +218,8 @@ Existing signatures are verified and preserved. The helper refuses an existing
 GitHub Release or draft, creates a new draft with generated notes and all six
 assets, and publishes only after every upload succeeds. An upload failure leaves
 an unpublished draft for manual recovery. Sanitized stdout/stderr logs are retained
-for seven days; no private keyrings or signing credentials are uploaded.
+for seven days with attempt-specific artifact names. No private keyrings or
+signing credentials are uploaded.
 
 ## Partial-release recovery
 

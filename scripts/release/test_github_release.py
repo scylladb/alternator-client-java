@@ -24,8 +24,7 @@ class GitHubReleaseTests(unittest.TestCase):
         steps = re.split(r'^      - name: ', workflow, flags=re.M)[1:]
         create = next(step for step in steps if step.startswith('Create GitHub Release\n'))
         self.assertIn(publication, create)
-        self.assertRegex(create,
-                         r"(?m)^        if: inputs\.target-tag == 'main'$")
+        self.assertNotIn("inputs.target-tag", create)
 
 
 if __name__ == '__main__':

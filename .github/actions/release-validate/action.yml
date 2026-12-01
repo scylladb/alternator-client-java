@@ -5,7 +5,7 @@ inputs:
     description: Source target (main or a compatible X.Y.Z tag)
     required: true
   release-version:
-    description: Optional release version override (X.Y.Z)
+    description: Version to release (vX.Y.Z); empty selects the next patch
     required: false
     default: ''
   skip-tests:
@@ -13,6 +13,9 @@ inputs:
     required: false
     default: 'false'
 outputs:
+  release-version:
+    description: Validated native Maven version
+    value: ${{ steps.version.outputs.version }}
   target-sha:
     description: Exact commit that passed validation
     value: ${{ steps.target.outputs.sha }}
@@ -34,10 +37,17 @@ runs:
           echo "::error::Unsupported target tag; expected main or X.Y.Z"
           exit 1
         fi
-        if [[ -n "$RELEASE_VERSION" && ! "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-          echo "::error::Release version must be X.Y.Z"
+        if [[ -n "$RELEASE_VERSION" && ! "$RELEASE_VERSION" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "::error::Release version must be vX.Y.Z"
           exit 1
         fi
+
+    - name: Select release version
+      id: version
+      env:
+        RELEASE_VERSION: ${{ inputs.release-version }}
+      shell: bash
+      run: python3 scripts/release/pipeline.py select-version
 
     - name: Set up validation Java
       uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
