@@ -32,6 +32,11 @@ transport wrapper performs final route selection for each physical transmission 
 filtering. `afterTransmission` clears in-flight state for every response; execution completion or
 failure unregisters routing state.
 
+Random and single-item affinity plans capture candidates at first route selection. Batch affinity
+plans capture the affinity ring during `beforeExecution`, at the first usable key, and retain it
+through voting and retries with `LazyQueryPlan.fromAffinitySnapshot(...)`. A topology update between
+batch voting and first route selection affects only later queries.
+
 The routing registry is concurrent. Individual plans are request-scoped and synchronized only where
 health-aware selection mutates tried-state.
 
