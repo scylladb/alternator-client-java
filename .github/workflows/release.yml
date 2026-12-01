@@ -3,30 +3,31 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
-      skip-tests:
-        type: boolean
-        description: 'skip-tests: skip project tests during validation; release helper tests always run'
-        default: false
-
-      target-tag:
-        type: string
-        description: 'target-tag: re-release a compatible semver tag; unsafe historical targets are rejected'
-        default: main
-
       release-version:
+        description: 'Version to release, e.g. v1.1.0; leave empty for the next patch'
         required: false
         type: string
-        description: 'release-version: override next version'
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repository-release
+  cancel-in-progress: false
 
 jobs:
   validate:
     name: Pre-release checks
+    if: github.ref == 'refs/heads/main'
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     permissions:
       contents: read
       issues: read
     outputs:
       target-sha: ${{ steps.target.outputs.target-sha }}
+      release-version: ${{ steps.target.outputs.release-version }}
     steps:
       - name: Checkout validation source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -44,9 +45,8 @@ jobs:
         id: target
         uses: ./.github/actions/release-validate
         with:
-          target-tag: ${{ inputs.target-tag }}
+          target-tag: main
           release-version: ${{ inputs.release-version }}
-          skip-tests: ${{ inputs.skip-tests }}
 
       - name: Recheck for open release blockers before approval
         env:
@@ -59,7 +59,7 @@ jobs:
           ## Pre-release checks passed
 
           Release inputs, tooling, target policy, and the unsigned release build passed.
-          Project tests ran unless skip-tests was selected.
+          Project tests and release helper tests passed.
 
           The Release job now requires approval for the protected release environment.
           Signing and publishing credentials are only used after approval.
@@ -69,7 +69,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: validation-maven-stdout
+          name: validation-maven-stdout-${{ github.run_attempt }}
           path: ${{ runner.temp }}/release-logs/stdout.log
           if-no-files-found: ignore
           retention-days: 7
@@ -78,21 +78,18 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: validation-maven-stderr
+          name: validation-maven-stderr-${{ github.run_attempt }}
           path: ${{ runner.temp }}/release-logs/stderr.log
           if-no-files-found: ignore
           retention-days: 7
 
   release:
     name: Release
+    if: github.ref == 'refs/heads/main' && needs.validate.result == 'success'
+    timeout-minutes: 30
     needs: validate
     runs-on: ubuntu-latest
     environment: release
-    # Let pre-release checks run independently; serialize only credentialed work.
-    # Never cancel an in-progress signing or publishing job.
-    concurrency:
-      group: alternator-client-java-release
-      cancel-in-progress: false
     permissions:
       contents: write
       issues: read
@@ -102,6 +99,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Check for open release blockers
         env:
@@ -111,9 +109,9 @@ jobs:
       - name: Prepare signed release
         uses: ./.github/actions/release-prepare
         with:
-          target-tag: ${{ inputs.target-tag }}
+          target-tag: main
           target-sha: ${{ needs.validate.outputs.target-sha }}
-          release-version: ${{ inputs.release-version }}
+          release-version: ${{ needs.validate.outputs.release-version }}
           signing-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
           signing-passphrase: ${{ secrets.GPG_PASSPHRASE }}
           sonatype-token-username: ${{ secrets.SONATYPE_TOKEN_USERNAME }}
@@ -125,7 +123,6 @@ jobs:
         run: bash "$RUNNER_TEMP/release-safety/check-blockers.sh"
 
       - name: Recheck main before publication
-        if: inputs.target-tag == 'main'
         run: |
           set -euo pipefail
           git fetch --no-tags origin main
@@ -144,10 +141,16 @@ jobs:
         run: make -f "$RUNNER_TEMP/release-safety/Makefile" RELEASE_GUARD="$RUNNER_TEMP/release-safety/guard.py" release
 
       - name: Push changes to SCM
-        if: inputs.target-tag == 'main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Supply credentials only to this push, never to Maven or Git config files.
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: credential.helper
+          GIT_CONFIG_VALUE_0: '!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
+          RELEASE_VERSION: ${{ needs.validate.outputs.release-version }}
         run: |
           git status && git log -3
-          git push origin --follow-tags -v HEAD:refs/heads/main
+          git push --atomic origin HEAD:refs/heads/main "refs/tags/$RELEASE_VERSION"
 
       - name: Sign and verify GitHub assets
         env:
@@ -156,7 +159,6 @@ jobs:
         run: python3 "$RUNNER_TEMP/release-safety/assets.py" sign
 
       - name: Create GitHub Release
-        if: inputs.target-tag == 'main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: make -f "$RUNNER_TEMP/release-safety/Makefile" RELEASE_GUARD="$RUNNER_TEMP/release-safety/guard.py" github-release
@@ -165,7 +167,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: maven-stdout
+          name: maven-stdout-${{ github.run_attempt }}
           path: ${{ runner.temp }}/release-logs/stdout.log
           if-no-files-found: ignore
           retention-days: 7
@@ -174,7 +176,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: maven-stderr
+          name: maven-stderr-${{ github.run_attempt }}
           path: ${{ runner.temp }}/release-logs/stderr.log
           if-no-files-found: ignore
           retention-days: 7

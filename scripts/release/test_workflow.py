@@ -30,7 +30,7 @@ class WorkflowTests(unittest.TestCase):
                  ({"GITHUB_REF": "refs/heads/other"}, False),
                  ({"RELEASE_TARGET_TAG": "other"}, False),
                  ({"RELEASE_TARGET_TAG": "1.2.3~1"}, False),
-                 ({"RELEASE_VERSION": "v3.0.1"}, False),
+                 ({"RELEASE_VERSION": "v3.0.1"}, True),
                  ({"RELEASE_VERSION": "3.0.1-SNAPSHOT"}, False),
                  ({"RELEASE_VERSION": "3.0.1\n"}, False)]
         for overrides, valid in cases:

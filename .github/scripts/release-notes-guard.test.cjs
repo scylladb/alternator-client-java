@@ -357,13 +357,13 @@ test('dispatch precondition rejects non-default refs before checkout and leaves 
 });
 
 test('dispatch and event PR numbers retain the local input and serialization contract', () => {
-  assert.equal(workflow.on.workflow_dispatch.inputs['pull-request'].type, 'string');
-  assert.equal(workflow.on.workflow_dispatch.inputs['pull-request'].required, true);
+  assert.equal(workflow.on.workflow_dispatch.inputs['pull_request'].type, 'string');
+  assert.equal(workflow.on.workflow_dispatch.inputs['pull_request'].required, true);
   assert.equal(workflow.concurrency.group,
-    'release-notes-${{ github.event.pull_request.number || inputs.pull-request }}');
+    'release-notes-${{ github.event.pull_request.number || inputs.pull_request }}');
   assert.equal(workflow.concurrency['cancel-in-progress'], false);
   assert.equal(workflow.jobs.classify.env.PR_NUMBER,
-    '${{ github.event.pull_request.number || inputs.pull-request }}');
+    '${{ github.event.pull_request.number || inputs.pull_request }}');
   assert.deepEqual(workflow.on.pull_request_target.types,
     ['opened', 'synchronize', 'reopened', 'edited', 'closed']);
 });

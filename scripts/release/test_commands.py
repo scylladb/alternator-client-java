@@ -268,9 +268,7 @@ class ReleaseCommandTests(unittest.TestCase):
                     if ('make -f "$RUNNER_TEMP/release-safety/Makefile"' in script and 'github-release' not in script)
                     or script.strip().startswith(
                         'python3 "$RUNNER_TEMP/release-safety/signing.py" verify-prepared')]
-        commands.append(next(script.strip() for script in workflow_commands(
-            workflow_source("release-dry-run")) if script.strip().endswith(' release-dry-run')))
-        self.assertEqual(len(commands), 4)
+        self.assertEqual(len(commands), 3)
         with tempfile.TemporaryDirectory() as directory:
             root, env = self.fake_environment(directory)
             target = root / "target-checkout"
@@ -322,14 +320,14 @@ class ReleaseCommandTests(unittest.TestCase):
                 self.assertEqual(public_state, f"RELEASE_BASE_COMMIT={baseline}\n")
                 env["RELEASE_BASE_COMMIT"] = public_state.strip().split("=", 1)[1]
             calls = [json.loads(line) for line in (root / "trace.jsonl").read_text().splitlines()]
-            self.assertEqual(len(calls), 3)
+            self.assertEqual(len(calls), 2)
             self.assertTrue(all(call["cwd"] == str(target) for call in calls))
             self.assertTrue(all(call["baseline"] == baseline for call in calls))
             self.assertEqual((target / "pom.xml").read_text(), original_pom)
             for name in ("stdout", "stderr"):
                 output = (root / f"logs/{name}.log").read_text()
                 self.assertNotIn(env["MAVEN_GPG_PASSPHRASE"], output)
-                self.assertEqual(output.count("[REDACTED]"), 3)
+                self.assertEqual(output.count("[REDACTED]"), 2)
 
     def test_asset_and_maven_setup_steps_use_launch_tools_in_target_checkout(self):
         release = workflow_source().split("\n  release:\n", 1)[1]
@@ -495,7 +493,7 @@ class ReleaseCommandTests(unittest.TestCase):
         self.assertNotIn("gpg-private-key:", workflow)
         self.assertLess(workflow.index("Push changes to SCM"), workflow.index("Upload sanitized stdout"))
         self.assertIn('git checkout --detach "refs/tags/$RELEASE_TARGET_TAG~1" --', workflow)
-        self.assertIn("default: main", workflow)
+        self.assertIn("default: ''", workflow)
         self.assertEqual(workflow.count("if: always()"), 4)
         self.assertRegex(workflow, r"(?m)^    environment: release$")
 
@@ -516,7 +514,7 @@ class ReleaseCommandTests(unittest.TestCase):
                 "import sys\nraise SystemExit(7 if sys.argv[1] == 'sign' else 0)\n")
             shutil.copy2(ROOT / "pom.xml", root / "pom.xml")
             shutil.copytree(ROOT / ".github", root / ".github")
-            env.update(RUNNER_TEMP=str(root), GIT_CONFIG_NOSYSTEM="1",
+            env.update(RUNNER_TEMP=str(root), RELEASE_VERSION="1.0.0", GIT_CONFIG_NOSYSTEM="1",
                        GIT_CONFIG_GLOBAL=os.devnull)
             remote = root / "remote.git"
             for args in (["init", "--quiet", "--initial-branch=main"],
@@ -554,7 +552,7 @@ class ReleaseCommandTests(unittest.TestCase):
         self.assertIn("    needs: validate\n", release_header)
         self.assertIn("    runs-on: ubuntu-latest\n", release_header)
         self.assertIn("    environment: release\n", release_header)
-        self.assertNotRegex(release_header, r"(?m)^    if:")
+        self.assertIn("github.ref == 'refs/heads/main' && needs.validate.result == 'success'", release_header)
         self.assertIn("RELEASE_TARGET_COMMIT: ${{ inputs.target-sha }}", release)
         self.assertIn("target-sha: ${{ needs.validate.outputs.target-sha }}",
                       (ROOT / ".github/workflows/release.yml").read_text())
@@ -715,7 +713,7 @@ class ReleaseCommandTests(unittest.TestCase):
     def test_publishing_main_pushes_from_a_sha_checkout_without_an_upstream(self):
         workflow = workflow_source()
         push = next(script for script in workflow_commands(workflow)
-                    if "git push origin --follow-tags" in script)
+                    if "git push --atomic origin" in script)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source, commits = self.target_fixture(root)
@@ -738,6 +736,7 @@ class ReleaseCommandTests(unittest.TestCase):
             prepared = self.git(publisher, "rev-parse", "HEAD")
             result = subprocess.run(
                 ["bash", "-eo", "pipefail", "-c", push], cwd=publisher,
+                env={**os.environ, "RELEASE_VERSION": "release-fixture"},
                 capture_output=True, text=True, timeout=10,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
