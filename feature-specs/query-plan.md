@@ -23,7 +23,7 @@ construction.
 | Logical query | One user-visible DynamoDB operation, including all retry attempts. |
 | Attempt | One transmission of a logical query to one endpoint. |
 | Candidate | Endpoint present in the plan snapshot. |
-| Candidate snapshot | Discovered endpoint set captured when the plan is first accessed. |
+| Candidate snapshot | Discovered endpoint set captured once for a logical query. |
 | Base plan | Health-agnostic ordered sequence containing each candidate at most once. |
 | Random plan | Non-deterministic permutation used for normal load distribution. |
 | Seeded plan | Deterministic permutation derived from a signed 64-bit seed. |
@@ -45,8 +45,11 @@ probe plans stop after one traversal.
 
 ### Plan construction
 
-The plan captures the discovered endpoint set lazily on first access. Topology changes before first
-access are visible; changes after initialization do not rebuild or reorder that query's plan.
+Random and single-item affinity plans capture the discovered endpoint set lazily on first access.
+Topology changes before first access are visible. Batch affinity plans capture their snapshot before
+the first vote and reuse it for all votes and retries, as defined in
+[Key-route affinity](key-route-affinity.md#batch-write-voting). Changes after snapshot capture do not
+rebuild or reorder that query's plan.
 
 Before constructing any plan, each endpoint is converted to a canonical endpoint string:
 
@@ -168,10 +171,12 @@ does not own retry traversal, endpoint replacement, or outcome attribution. See
 
 ### Topology discovery
 
-Plans read from the current discovered routing ring, not directly from seed configuration. Initial
-seeds may temporarily form that ring before the first successful refresh. Lazy snapshot capture
-uses the freshest set available at first route selection while preventing later topology changes
-from rebuilding the plan.
+Plans read from the current discovered topology view, not directly from seed configuration. Random
+plans use the configured routing-scope ring; qualifying affinity plans use the selected affinity
+ring. Initial seeds may temporarily form either ring before the first successful refresh. Random
+and single-item affinity plans use the freshest appropriate set available at first route selection.
+Batch affinity plans retain the ring captured before voting, including when topology changes before
+first route selection. Later topology changes do not rebuild any captured plan.
 
 ### Header optimization
 
@@ -196,8 +201,9 @@ semantics.
 
 ### Feature interactions
 
-- A topology update after lazy snapshot initialization affects later queries, not the current base
-  order; an update before first access is visible.
+- A topology update after snapshot capture affects later queries, not the current base order. For
+  random and single-item affinity plans, an update before first access is visible. For batch affinity
+  plans, an update after voting begins does not change the snapshot, even before first selection.
 - A health transition during retries is visible at final selection even though base order is fixed.
 - An affinity plan is not recalculated after an endpoint becomes down.
 - Traffic plans may repeat endpoints only after each currently eligible canonical endpoint in the
@@ -225,9 +231,11 @@ semantics.
 
 ## Conformance requirements
 
-### QUERY-REQ-001: Request-scoped lazy snapshot
+### QUERY-REQ-001: Request-scoped snapshot
 
-Every logical query must own one base plan whose candidate snapshot is captured once on first use.
+Every logical query must own one base plan whose candidate snapshot is captured once. Random and
+single-item affinity plans capture it on first use; batch affinity plans capture it before voting
+and retain it for all votes and retries.
 
 ### QUERY-REQ-002: Random ordering
 
