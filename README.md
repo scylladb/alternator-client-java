@@ -21,7 +21,8 @@ it do the right thing for Alternator.
 
 This library supports AWS SDK for Java Version 2 (requires 2.20 or above) and requires Java 11 or later.
 
-Development formatting and lint checks (`make lint` and `make lint-fix`) require JDK 17 or later.
+Development lint checks (`make lint`) require JDK 21 or later.
+Formatting fixes (`make lint-fix`) require JDK 17 or later.
 Compiling and running the library still supports Java 11 or later.
 
 The language-agnostic feature contracts are maintained in [`feature-specs`](feature-specs/README.md):
