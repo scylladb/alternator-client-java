@@ -21,7 +21,7 @@ Both workflows first run a `validate` job on its own runner without production
 signing or package-publishing credentials. It checks release tooling and target
 policy, builds the release profile with signing disabled, and runs unit and CCM
 integration tests. Tests cannot be skipped from the dispatch form. Both workflows
-use Java 11 and checksum-pinned Maven 3.9.16. Workflow-wide `repository-release`
+use Java 25 and checksum-pinned Maven 3.9.16. Workflow-wide `repository-release`
 concurrency serializes real releases and previews without cancelling active work.
 Validation records the exact target commit and selected version as job outputs.
 

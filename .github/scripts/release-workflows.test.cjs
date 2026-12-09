@@ -173,10 +173,10 @@ test('shared actions use pinned dependencies and valid bash without shell input 
 });
 
 
-test('Java 11 validation includes the existing CCM suite before approval', () => {
+test('Java 25 validation includes the existing CCM suite before approval', () => {
   for (const composite of [validation, preparation]) {
     const java = composite.runs.steps.find(step => step.uses?.startsWith('actions/setup-java@'));
-    assert.equal(java.with['java-version'], '11');
+    assert.equal(java.with['java-version'], '25');
     assert.ok(composite.runs.steps.some(step => step.name === 'Set up Maven 3.9.16'));
   }
   const integration = validation.runs.steps.find(step =>
