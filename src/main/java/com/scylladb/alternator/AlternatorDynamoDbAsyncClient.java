@@ -330,7 +330,8 @@ public class AlternatorDynamoDbAsyncClient {
     /**
      * Sets the TLS configuration for secure connections.
      *
-     * @param tlsConfig the TLS configuration, or null to use default (trust-all)
+     * @param tlsConfig the TLS configuration, or null to use system CA certificates and hostname
+     *     verification
      * @return this builder instance
      * @since 1.0.9
      */
