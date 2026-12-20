@@ -117,8 +117,9 @@ public class AlternatorConfigTlsTest {
 
     TlsConfig tlsConfig = config.getTlsConfig();
     assertNotNull("TlsConfig should not be null", tlsConfig);
-    // Default should be trust-all for backwards compatibility
-    assertTrue("Default should trust all certificates", tlsConfig.isTrustAllCertificates());
+    assertFalse("Default should validate certificates", tlsConfig.isTrustAllCertificates());
+    assertTrue("Default should trust system CAs", tlsConfig.isTrustSystemCaCerts());
+    assertTrue("Default should verify hostname", tlsConfig.isVerifyHostname());
   }
 
   @Test
@@ -182,8 +183,9 @@ public class AlternatorConfigTlsTest {
 
     TlsConfig tlsConfig = config.getTlsConfig();
     assertNotNull("TlsConfig should not be null even when set to null", tlsConfig);
-    // Default should be trust-all for backwards compatibility
-    assertTrue("Default should trust all certificates", tlsConfig.isTrustAllCertificates());
+    assertFalse("Default should validate certificates", tlsConfig.isTrustAllCertificates());
+    assertTrue("Default should trust system CAs", tlsConfig.isTrustSystemCaCerts());
+    assertTrue("Default should verify hostname", tlsConfig.isVerifyHostname());
   }
 
   @Test
@@ -203,10 +205,11 @@ public class AlternatorConfigTlsTest {
 
     TlsConfig tlsConfig = config.getTlsConfig();
     assertNotNull("TlsConfig should be created from TlsSessionCacheConfig", tlsConfig);
-    assertTrue(
-        "Should trust all certificates for backwards compatibility",
-        tlsConfig.isTrustAllCertificates());
+    assertFalse("Should validate certificates", tlsConfig.isTrustAllCertificates());
+    assertTrue("Should trust system CAs", tlsConfig.isTrustSystemCaCerts());
+    assertTrue("Should verify hostname", tlsConfig.isVerifyHostname());
     assertEquals(512, tlsConfig.getSessionCacheConfig().getSessionCacheSize());
+    assertEquals(3600, tlsConfig.getSessionCacheConfig().getSessionTimeoutSeconds());
   }
 
   @Test

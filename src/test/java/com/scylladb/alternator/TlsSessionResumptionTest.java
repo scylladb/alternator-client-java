@@ -96,8 +96,7 @@ public class TlsSessionResumptionTest {
   public void testSslContextTrustAllCertificates() {
     // This test verifies that the SSL context accepts all certificates
     // (trust-all behavior for development/testing)
-    TlsSessionCacheConfig config = TlsSessionCacheConfig.getDefault();
-    SSLContext sslContext = TlsContextFactory.createSslContext(config);
+    SSLContext sslContext = TlsContextFactory.createSslContext(TlsConfig.trustAll());
 
     // The SSL context should be properly initialized
     assertNotNull(sslContext.getSocketFactory());
