@@ -17,6 +17,9 @@ env:
   IS_CICD: 1
   SCYLLA_VERSION: release:2025.2.5
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     name: Lint
