@@ -108,6 +108,7 @@ class AssetTests(unittest.TestCase):
     def publication(self, mode="new"):
         with self.repository():
             root = Path.cwd()
+            subprocess.run(["git", "-c", "tag.gpgSign=false", "tag", "2.0.7"], check=True)
             state, trace = root / "github-state.json", root / "github-trace.jsonl"
             state.write_text(json.dumps({"mode": mode, "draft": mode == "existing_draft",
                                          "published": mode == "existing_published",
@@ -136,6 +137,7 @@ class AssetTests(unittest.TestCase):
                 "if args[:2]==['release','create']:\n"
                 " assert not state['draft'] and not state['published']\n"
                 " assert all(flag in args for flag in ['--verify-tag','--draft','--generate-notes'])\n"
+                " assert args[args.index('--notes-start-tag') + 1] == '2.0.7'\n"
                 " files=args[3:args.index('--verify-tag')]\n"
                 " assert len(files)==6 and all(Path(name).is_file() for name in files)\n"
                 " assert state['verified']==files[::2]\n"

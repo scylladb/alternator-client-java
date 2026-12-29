@@ -1,98 +1,72 @@
 name: Release
 
+# Publishes a merged release/VERSION pull request. See scripts/release/SIGNING.md.
 on:
+  push:
+    branches: [main]
+    paths: [pom.xml]
   workflow_dispatch:
     inputs:
-      release-version:
-        description: 'Version to release, e.g. v1.1.0; leave empty for the next patch'
-        required: false
+      pr:
+        description: 'Merged release PR number, to recover a release that did not start publishing'
+        required: true
         type: string
-        default: ''
 
 permissions:
   contents: read
 
-concurrency:
-  group: repository-release
-  cancel-in-progress: false
-
 jobs:
-  validate:
-    name: Pre-release checks
-    if: github.ref == 'refs/heads/main'
-    timeout-minutes: 30
+  handoff:
+    name: Verify merged release PR
+    if: github.repository == 'scylladb/alternator-client-java' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
+      actions: read
       contents: read
-      issues: read
+      pull-requests: read
     outputs:
-      target-sha: ${{ steps.target.outputs.target-sha }}
-      release-version: ${{ steps.target.outputs.release-version }}
+      release: ${{ steps.landing.outputs.release }}
     steps:
-      - name: Checkout validation source
+      - name: Checkout release tools
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Check for open release blockers
+      - name: Verify the merged PR and its successful validation
+        id: landing
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/release/check-blockers.sh
+          RELEASE_PR: ${{ inputs.pr }}
+        run: python3 scripts/release/release_pr.py handoff "$RUNNER_TEMP/landed"
 
-      - name: Validate release target
-        id: target
-        uses: ./.github/actions/release-validate
-        with:
-          target-tag: main
-          release-version: ${{ inputs.release-version }}
-
-      - name: Recheck for open release blockers before approval
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash "$RUNNER_TEMP/release-safety/check-blockers.sh"
-
-      - name: Summarize pre-release checks
-        run: |
-          cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
-          ## Pre-release checks passed
-
-          Release inputs, tooling, target policy, and the unsigned release build passed.
-          Project tests and release helper tests passed.
-
-          The Release job now requires approval for the protected release environment.
-          Signing and publishing credentials are only used after approval.
-          EOF
-
-      - name: Upload sanitized validation-stdout
-        if: always()
+      - name: Retain the verified release identity
+        if: steps.landing.outputs.release == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: validation-maven-stdout-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/release-logs/stdout.log
-          if-no-files-found: ignore
-          retention-days: 7
-
-      - name: Upload sanitized validation-stderr
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: validation-maven-stderr-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/release-logs/stderr.log
-          if-no-files-found: ignore
-          retention-days: 7
+          name: release-landed
+          path: ${{ runner.temp }}/landed/
+          if-no-files-found: error
+          retention-days: 90
 
   release:
     name: Release
-    if: github.ref == 'refs/heads/main' && needs.validate.result == 'success'
+    needs: handoff
+    if: needs.handoff.outputs.release == 'true'
     timeout-minutes: 30
-    needs: validate
     runs-on: ubuntu-latest
     environment: release
+    # Serialize signing and publishing with dry runs; never cancel an active release.
+    concurrency:
+      group: repository-release
+      cancel-in-progress: false
     permissions:
+      actions: read
       contents: write
       issues: read
+      pull-requests: read
     steps:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -100,6 +74,19 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Download the verified release identity
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-landed
+          path: ${{ runner.temp }}/landed
+
+      - name: Reverify the merged PR and its validation
+        id: landed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_PR: ${{ inputs.pr }}
+        run: python3 scripts/release/release_pr.py publish-input "$RUNNER_TEMP/landed"
 
       - name: Check for open release blockers
         env:
@@ -109,9 +96,9 @@ jobs:
       - name: Prepare signed release
         uses: ./.github/actions/release-prepare
         with:
-          target-tag: main
-          target-sha: ${{ needs.validate.outputs.target-sha }}
-          release-version: ${{ needs.validate.outputs.release-version }}
+          target-tag: release-pr
+          target-sha: ${{ steps.landed.outputs.base }}
+          release-version: ${{ steps.landed.outputs.version }}
           signing-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
           signing-passphrase: ${{ secrets.GPG_PASSPHRASE }}
           sonatype-token-username: ${{ secrets.SONATYPE_TOKEN_USERNAME }}
@@ -122,14 +109,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/release-safety/check-blockers.sh"
 
-      - name: Recheck main before publication
-        run: |
-          set -euo pipefail
-          git fetch --no-tags origin main
-          if [[ "$(git rev-parse FETCH_HEAD)" != "$RELEASE_BASE_COMMIT" ]]; then
-            echo "::error::main advanced after release preparation; start a new release workflow."
-            exit 1
-          fi
+      - name: Require the prepared tag to match the merged PR
+        env:
+          VERSION: ${{ steps.landed.outputs.version }}
+          BASE: ${{ steps.landed.outputs.base }}
+          TREE: ${{ steps.landed.outputs.tree }}
+        run: python3 "$RUNNER_TEMP/release-safety/release_pr.py" verify-tags "$VERSION" "$BASE" "$TREE"
 
       - name: Perform release
         env:
@@ -140,17 +125,14 @@ jobs:
           RELEASE_SKIP_TESTS: 'true'
         run: make -f "$RUNNER_TEMP/release-safety/Makefile" RELEASE_GUARD="$RUNNER_TEMP/release-safety/guard.py" release
 
-      - name: Push changes to SCM
+      # The signed release commit is published through its tag; main is not pushed.
+      - name: Push signed release tag
         env:
           GH_TOKEN: ${{ github.token }}
-          # Supply credentials only to this push, never to Maven or Git config files.
-          GIT_CONFIG_COUNT: '1'
-          GIT_CONFIG_KEY_0: credential.helper
-          GIT_CONFIG_VALUE_0: '!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
-          RELEASE_VERSION: ${{ needs.validate.outputs.release-version }}
+          VERSION: ${{ steps.landed.outputs.version }}
         run: |
-          git status && git log -3
-          git push --atomic origin HEAD:refs/heads/main "refs/tags/$RELEASE_VERSION"
+          gh auth setup-git
+          git push origin "refs/tags/$VERSION"
 
       - name: Sign and verify GitHub assets
         env:

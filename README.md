@@ -1202,7 +1202,8 @@ further mutation is rejected and whole-cluster cleanup is required.
 
 ## Releasing
 
-Maintainers use the separate **Release** and **Release dry run** workflows on
-`main`. Dry runs stage real unpublished Central deployments. See
-[release prerequisites and recovery](scripts/release/SIGNING.md) and
-[generated release notes](.github/RELEASE_NOTES.md) before dispatching either.
+Maintainers release through a version-only pull request from `release/VERSION`; merging
+it starts the **Release** workflow. **Release dry run** previews a release without
+signing, staging, or publishing. See
+[release steps, prerequisites and recovery](scripts/release/SIGNING.md) and
+[generated release notes](.github/RELEASE_NOTES.md) first.

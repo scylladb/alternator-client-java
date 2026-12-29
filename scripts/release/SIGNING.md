@@ -8,46 +8,73 @@ The public certificate in `publisher.asc` is safe to commit and is registered on
 * Identity: `ScyllaDB Publisher (scylladb/alternator-client-java) <publish.code@scylladb.com>`
 * Expiration: `2028-10-19T15:45:32+00:00`
 
-The manually dispatched **Release** and **Release dry run** workflows expose the
-single optional `release-version` input. Enter `vX.Y.Z` or leave it
-empty for the next patch after the highest stable release tag. Both native
-`X.Y.Z` and `vX.Y.Z` tags count. Without a stable tag, specify the initial version
-explicitly. An unprefixed
-`X.Y.Z` remains accepted for Maven operators. Validation resolves the version
-once and passes that exact native version to the protected job. Maven coordinates
-and existing Git tags retain `X.Y.Z` without the leading `v`.
+## Release through a pull request
 
-Both workflows first run a `validate` job on its own runner without production
-signing or package-publishing credentials. It checks release tooling and target
-policy, builds the release profile with signing disabled, and runs unit and CCM
-integration tests. Tests cannot be skipped from the dispatch form. Both workflows
-use Java 25 and checksum-pinned Maven 3.9.16. Workflow-wide `repository-release`
-concurrency serializes real releases and previews without cancelling active work.
-Validation records the exact target commit and selected version as job outputs.
+Releases are published from a merged, version-only pull request. Nothing is pushed
+to `main`: the signed release commit is published through its tag.
 
-**Release dry run** ends with an unsigned POM diff and release summary. It uses
-read-only GitHub permissions, no deployment environment or secrets, and never
-stages Maven Central artifacts, signs history, or publishes. For deliberate Central
-staging or historical coordinate recovery, the existing local Make targets remain
-available under the rules below; they are separate from the Actions preview.
+1. From a clean checkout of current `main`, generate the version change and push it
+   to a `release/VERSION` branch of this repository (not a fork):
 
-The `release` job depends on successful validation and uses a fresh runner. Only
-this job uses the GitHub deployment environment `release`, so approval is requested
-after validation finishes. It checks out the validated commit, rejects `main` if
-it has advanced, and independently checks target policy before importing keys.
-It does not restore the validation workspace or Maven cache. Signed preparation,
-signature verification, and publication happen after approval; project tests are
-not repeated with production credentials. Historical tags are resolved only by
-validation, so moving a tag during the approval wait cannot change the source.
+   ```bash
+   git switch -c release/2.0.8 origin/main
+   python3 scripts/release/release_pr.py prepare --version 2.0.8
+   git commit -am 'Release 2.0.8'
+   git push origin release/2.0.8
+   ```
 
-Before running it, a repository owner must create and protect that environment,
+2. Open the pull request against `main`. Keep exactly one commit. **Release PR**
+   (`release-pr.yml`) recomputes the change from the base revision and rejects any other
+   difference, checks release blockers, runs the release helper, project and CCM
+   integration tests, and builds the release profile unsigned. It has no release credentials.
+3. After approval and a successful **Release PR validation** job, use **Squash and
+   merge**. `main` requires signed commits, which GitHub's rebase merge does not
+   create. If `main` advanced, update the branch and let validation run again first.
+4. The merge starts **Release** (`release.yml`). Its `handoff` job checks the PR, the
+   exact merged source and the successful validation of that PR head. The `release` job
+   repeats those checks, then waits for approval of the `release` environment.
+5. Maven prepares the signed release commit and tag from the parent of the merged
+   commit. Publication stops unless the tagged source equals the merged PR exactly.
+   After Central accepts the release, only the tag is pushed. `main` may advance
+   during publication without affecting the release.
+6. Reopen development with an ordinary reviewed PR. Another release cannot be prepared
+   until it merges:
+
+   ```bash
+   python3 scripts/release/release_pr.py prepare-next --version 2.0.9-SNAPSHOT
+   ```
+
+If a merged release never started publishing, dispatch **Release** from `main` with
+its PR number. The same checks apply. Do not use this after a partial publication;
+follow the recovery steps below.
+
+## Dry run
+
+**Release dry run** (`release-dry-run.yml`) is dispatched from `main`. Its optional
+`release-version` accepts `vX.Y.Z` or `X.Y.Z`; leave it empty for the next patch after the
+highest stable release tag. It checks release tooling and target policy, builds the
+release profile with signing disabled, runs unit and CCM integration tests, and ends with
+an unsigned POM diff and release summary. It uses read-only GitHub permissions, no
+deployment environment or secrets, and never stages Maven Central artifacts, signs
+history, or publishes. For deliberate Central staging or historical coordinate recovery,
+the existing local Make targets remain available under the rules below.
+
+Maven coordinates and Git tags use `X.Y.Z` without a leading `v`. All workflows use
+Java 25 and checksum-pinned Maven 3.9.16. The `repository-release` concurrency group
+serializes the `release` job and dry runs without cancelling active work. The `release`
+job uses a fresh runner without a validation workspace or Maven cache, and does not
+repeat project tests with production credentials.
+
+## Release environment
+
+Before the first release, a repository owner must create and protect the `release` environment,
 configure its protection rules and allowed deployment refs, and store
 `GPG_PRIVATE_KEY`
 (ASCII-armored protected signing-subkey export) and `GPG_PASSPHRASE` (single-line
 passphrase) as environment secrets. Migrate any repository-level copies to this
 environment and remove those copies after validating the migration. The workflow
 binding does not configure protection or migrate secrets; owner setup remains
-required, including before dry runs and reruns. Store `SONATYPE_TOKEN_USERNAME`
+required, including before reruns. Store `SONATYPE_TOKEN_USERNAME`
 and `SONATYPE_TOKEN_PASSWORD` in the same environment. Missing tokens or the
 `PLACEHOLDER_NOT_CONFIGURED` sentinel stop preparation without printing values.
 Never upload the full primary private-key backup to CI. Packages, release commits,
@@ -107,11 +134,9 @@ boundary. Do not derive it from the release tag's parent or replace it after
 preparation. Do not change or replace existing release tags. A failed verification
 blocks publication.
 
-Both jobs check out the workflow's launch SHA and preserve its current Makefile,
+The release job checks out the workflow's launch SHA and preserves its current Makefile,
 guard, redaction module, signing helper, and public certificate before selecting
-the target source.
-The release job uses the validated commit SHA instead of resolving the input ref
-again. Explicit recursive Makefile selection keeps every phase on those preserved
+the target source by exact SHA: the parent of the merged release commit. Explicit recursive Makefile selection keeps every phase on those preserved
 recipes. Target POM and source files still come from the selected checkout and
 must pass credential safety checks before any signing key is imported.
 
@@ -161,12 +186,10 @@ following the repository's recovery instructions.
 
 ## Dispatch and repository prerequisites
 
-Both workflows must be dispatched from `main`; dispatching another ref skips all
-jobs. Real releases check all open `release-blocker` issues and PRs with pagination
-before validation, before approval, after approval, and just before publication.
-Dry runs omit blocker checks. The exact remote `main` SHA must still match after
-validation, after approval, and immediately before publication. Advancing or
-rewriting `main` requires a new validation run.
+Both dispatchable workflows must run from `main`; dispatching another ref skips all
+jobs. Releases check all open `release-blocker` issues and PRs with pagination
+during release PR validation, after approval, and just before publication.
+Dry runs omit blocker checks.
 
 Historical tag recovery remains available through local operations only. Historical
 targets must pass the current credential policy; unsafe old POMs and configuration
@@ -180,9 +203,8 @@ workspace or Maven cache. Project tests are not repeated after credentials are
 introduced. Local Make invocations retain their normal test defaults.
 
 Enable GitHub immutable releases and protect release tags against updates and
-deletion. Allow the release workflow identity to create `X.Y.Z` tags and push its
-signed release/development commits to protected `main`, while retaining the
-repository's review and signature policy. Repository administrators must configure
+deletion. Allow the release workflow identity to create `X.Y.Z` tags. It does not
+push to `main`, so the repository's review and signature policy needs no exception. Repository administrators must configure
 these settings; adding these workflows does not change repository settings.
 Before enabling immutability, review existing drafts because immutability takes
 effect on publication. Generated release notes also require the omission-label
@@ -205,8 +227,8 @@ credentials and signing keys. Inspect and delete the
 staged deployment in the Central portal after testing; staging consumes real
 service resources. The Actions dry run does not invoke this local staging target.
 
-After successful Central publication, the workflow atomically pushes the signed
-commits and exact annotated release tag. It never pushes unrelated local tags.
+After successful Central publication, the workflow pushes the exact annotated release
+tag, which carries the signed release commit. It never pushes unrelated local tags.
 The helper verifies these six files from
 `target/checkout/target` using only the pinned public certificate before uploading:
 
@@ -224,7 +246,7 @@ signing credentials are uploaded.
 ## Partial-release recovery
 
 Stop and establish which side effects succeeded before retrying anything. Inspect
-the Central deployment, remote `main` and tag object IDs, GitHub drafts and assets,
+the Central deployment, remote tag object IDs, GitHub drafts and assets,
 and the run's sanitized logs. Preserve the original checkout, signed objects,
 prepared metadata, base SHA, and built artifacts securely. Hosted runner workspaces
 are ephemeral: preserve required recovery material before ending an operator-owned
@@ -234,14 +256,13 @@ owners if the original signed objects or built artifacts are unavailable.
 * Before Central accepts a deployment, fix the failure and validate again. Delete
   an unwanted unpublished staging deployment through the Central portal.
 * If Central accepted publication, do not republish the same coordinates or start
-  a fresh Release dispatch merely to complete GitHub work. A command can fail
+  a Release run merely to complete GitHub work. A command can fail
   after the server accepted it; reconcile its deployment state first.
-* If SCM push failed, recover the **original signed objects** and push them after
-  checking the expected remote baseline. Never force `main`, move an existing
-  remote tag, recreate signed commits, or manufacture a replacement signature.
-  If `main` advanced, ask repository owners to plan recovery of the original
-  history; a new preparation would produce different signed objects.
-* If asset signing/verification failed after the push, retain the pushed history.
+* If the tag push failed, recover the **original signed objects** and push only the
+  tag after checking that it is absent on the remote. Never move an existing remote
+  tag, recreate signed commits, or manufacture a replacement signature; a new
+  preparation would produce different signed objects.
+* If asset signing/verification failed after the push, retain the pushed tag.
   Diagnose the failure, recover the original published artifacts and signatures,
   and verify them with this repository's pinned public certificate. Never replace
   an existing signature just to make a retry pass.
