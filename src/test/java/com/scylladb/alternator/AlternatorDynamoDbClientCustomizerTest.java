@@ -510,6 +510,30 @@ public class AlternatorDynamoDbClientCustomizerTest {
   }
 
   @Test
+  public void testDefaultTlsValidatesCertificates() {
+    try (AlternatorDynamoDbClientWrapper wrapper =
+        AlternatorDynamoDbClient.builder().endpointOverride(SEED_URI).buildWithAlternatorAPI()) {
+      TlsConfig tlsConfig = wrapper.getAlternatorConfig().getTlsConfig();
+      assertFalse(tlsConfig.isTrustAllCertificates());
+      assertTrue(tlsConfig.isTrustSystemCaCerts());
+      assertTrue(tlsConfig.isVerifyHostname());
+    }
+  }
+
+  @Test
+  public void testDisableCertificateChecksRemainsExplicitOptOut() {
+    try (AlternatorDynamoDbClientWrapper wrapper =
+        AlternatorDynamoDbClient.builder()
+            .endpointOverride(SEED_URI)
+            .withDisableCertificateChecks()
+            .buildWithAlternatorAPI()) {
+      TlsConfig tlsConfig = wrapper.getAlternatorConfig().getTlsConfig();
+      assertTrue(tlsConfig.isTrustAllCertificates());
+      assertFalse(tlsConfig.isVerifyHostname());
+    }
+  }
+
+  @Test
   public void testTlsConfigWithCustomizer() {
     AlternatorDynamoDbClient.AlternatorDynamoDbClientBuilder builder =
         AlternatorDynamoDbClient.builder()

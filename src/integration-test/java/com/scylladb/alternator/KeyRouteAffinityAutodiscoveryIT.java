@@ -109,6 +109,7 @@ public class KeyRouteAffinityAutodiscoveryIT {
     AlternatorDynamoDbClientWrapper wrapper =
         AlternatorDynamoDbClient.builder()
             .endpointOverride(seedUri)
+            .withTlsConfig(IntegrationTestConfig.tlsConfig())
             .credentialsProvider(IntegrationTestConfig.CREDENTIALS)
             .withKeyRouteAffinity(affinityConfig)
             .buildWithAlternatorAPI();
@@ -191,6 +192,7 @@ public class KeyRouteAffinityAutodiscoveryIT {
     AlternatorDynamoDbClientWrapper wrapper =
         AlternatorDynamoDbClient.builder()
             .endpointOverride(seedUri)
+            .withTlsConfig(IntegrationTestConfig.tlsConfig())
             .credentialsProvider(IntegrationTestConfig.CREDENTIALS)
             .withKeyRouteAffinity(affinityConfig)
             .buildWithAlternatorAPI();
@@ -301,6 +303,7 @@ public class KeyRouteAffinityAutodiscoveryIT {
     AlternatorDynamoDbClientWrapper wrapper =
         AlternatorDynamoDbClient.builder()
             .endpointOverride(seedUri)
+            .withTlsConfig(IntegrationTestConfig.tlsConfig())
             .credentialsProvider(IntegrationTestConfig.CREDENTIALS)
             .withKeyRouteAffinity(affinityConfig)
             .buildWithAlternatorAPI();

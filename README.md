@@ -802,6 +802,36 @@ DynamoDbClient client = AlternatorDynamoDbClient.builder()
     .build();
 ```
 
+### TLS Certificate Validation
+
+HTTPS connections validate server certificates and verify hostnames by default, for both sync
+and async clients. Apache and Netty use the JVM default trust store. This also applies when only
+`withTlsSessionCacheConfig(...)` is configured.
+
+This changes the previous default, which accepted all certificates. If your cluster uses a private
+CA or a self-signed certificate, configure its CA explicitly:
+
+```java
+import com.scylladb.alternator.TlsConfig;
+import java.nio.file.Paths;
+
+TlsConfig tlsConfig = TlsConfig.builder()
+    .withCaCertPath(Paths.get("/path/to/ca.pem"))
+    .build();
+
+DynamoDbClient client = AlternatorDynamoDbClient.builder()
+    .endpointOverride(URI.create("https://node.example.com:8043"))
+    .withTlsConfig(tlsConfig)
+    .build();
+```
+
+The certificate must cover the hostnames or IP addresses used to connect to the cluster, including
+discovered nodes. The Apache and Netty HTTP clients support custom CA certificates; CRT clients
+require certificates trusted by their native trust store.
+
+For development/testing only, `.withTlsConfig(TlsConfig.trustAll())` or
+`.withDisableCertificateChecks()` explicitly disables certificate validation and hostname verification.
+
 ### TLS Client Certificate Authentication
 
 Alternator clusters that require TLS client certificates can be used by configuring client key

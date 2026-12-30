@@ -19,10 +19,19 @@ import static org.junit.Assert.*;
 
 import com.scylladb.alternator.internal.TlsContextFactory;
 import java.io.IOException;
+import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLException;
+import javax.net.ssl.SSLHandshakeException;
+import javax.net.ssl.SSLServerSocket;
+import javax.net.ssl.SSLSocket;
 import org.junit.Test;
 
 /**
@@ -51,7 +60,7 @@ public class TlsContextFactoryTest {
 
   @Test
   public void testCreateSslContextWithNullConfig() {
-    // Should default to trust-all
+    // Should default to system CA certificates
     SSLContext sslContext = TlsContextFactory.createSslContext((TlsConfig) null);
 
     assertNotNull("SSLContext should not be null", sslContext);
@@ -221,6 +230,84 @@ public class TlsContextFactoryTest {
         "Session cache size should be 0 when disabled",
         0,
         sslContext.getClientSessionContext().getSessionCacheSize());
+  }
+
+  @Test
+  public void testNullTlsConfigRejectsUntrustedServer() throws Exception {
+    assertThrows(
+        SSLHandshakeException.class,
+        () -> handshakeWithSelfSignedServer(TlsContextFactory.createSslContext((TlsConfig) null)));
+  }
+
+  @Test
+  @SuppressWarnings("deprecation")
+  public void testLegacySessionCacheConfigRejectsUntrustedServer() throws Exception {
+    assertThrows(
+        SSLHandshakeException.class,
+        () ->
+            handshakeWithSelfSignedServer(
+                TlsContextFactory.createSslContext(TlsSessionCacheConfig.getDefault())));
+  }
+
+  @Test
+  public void testCustomCaAcceptsSelfSignedServer() throws Exception {
+    Path cert = createTempClientCertificate();
+    try {
+      handshakeWithSelfSignedServer(
+          TlsContextFactory.createSslContext(
+              TlsConfig.builder().withCaCertPath(cert).withTrustSystemCaCerts(false).build()));
+    } finally {
+      Files.deleteIfExists(cert);
+    }
+  }
+
+  @Test
+  public void testExplicitTrustAllAcceptsUntrustedServer() throws Exception {
+    handshakeWithSelfSignedServer(TlsContextFactory.createSslContext(TlsConfig.trustAll()));
+  }
+
+  private void handshakeWithSelfSignedServer(SSLContext clientContext) throws Exception {
+    Path cert = createTempClientCertificate();
+    Path key = createTempClientPrivateKey();
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    try {
+      SSLContext serverContext =
+          TlsContextFactory.createSslContext(
+              TlsConfig.builder().withClientCertificate(cert, key).build());
+      try (SSLServerSocket server =
+          (SSLServerSocket)
+              serverContext
+                  .getServerSocketFactory()
+                  .createServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+        server.setSoTimeout(5000);
+        Future<?> serving =
+            executor.submit(
+                () -> {
+                  try (SSLSocket socket = (SSLSocket) server.accept()) {
+                    socket.setSoTimeout(5000);
+                    socket.getOutputStream().write(1);
+                  } catch (SSLException expected) {
+                    // The client rejects the self-signed certificate when validation is enabled.
+                  } catch (IOException e) {
+                    throw new RuntimeException(e);
+                  }
+                });
+        try (SSLSocket client =
+            (SSLSocket)
+                clientContext
+                    .getSocketFactory()
+                    .createSocket(InetAddress.getLoopbackAddress(), server.getLocalPort())) {
+          client.setSoTimeout(5000);
+          assertEquals(1, client.getInputStream().read());
+        } finally {
+          serving.get(5, TimeUnit.SECONDS);
+        }
+      }
+    } finally {
+      executor.shutdownNow();
+      Files.deleteIfExists(cert);
+      Files.deleteIfExists(key);
+    }
   }
 
   /**

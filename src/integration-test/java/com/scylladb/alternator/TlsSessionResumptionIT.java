@@ -64,6 +64,7 @@ public class TlsSessionResumptionIT {
         AlternatorDynamoDbClient.builder()
             .endpointOverride(seedUri)
             .credentialsProvider(IntegrationTestConfig.CREDENTIALS)
+            .withTlsConfig(IntegrationTestConfig.tlsConfig())
             .buildWithAlternatorAPI();
 
     // Verify client is functional over HTTPS
@@ -74,7 +75,7 @@ public class TlsSessionResumptionIT {
     AlternatorConfig config = wrapper.getAlternatorConfig();
     assertTrue(
         "TLS session cache should be enabled by default",
-        config.getTlsSessionCacheConfig().isEnabled());
+        config.getTlsConfig().getSessionCacheConfig().isEnabled());
 
     wrapper.close();
   }
@@ -93,7 +94,7 @@ public class TlsSessionResumptionIT {
         AlternatorDynamoDbClient.builder()
             .endpointOverride(seedUri)
             .credentialsProvider(IntegrationTestConfig.CREDENTIALS)
-            .withTlsSessionCacheConfig(tlsConfig)
+            .withTlsConfig(IntegrationTestConfig.tlsConfig(tlsConfig))
             .buildWithAlternatorAPI();
 
     // Verify client is functional
@@ -102,8 +103,8 @@ public class TlsSessionResumptionIT {
 
     // Verify config was applied
     AlternatorConfig config = wrapper.getAlternatorConfig();
-    assertEquals(200, config.getTlsSessionCacheConfig().getSessionCacheSize());
-    assertEquals(3600, config.getTlsSessionCacheConfig().getSessionTimeoutSeconds());
+    assertEquals(200, config.getTlsConfig().getSessionCacheConfig().getSessionCacheSize());
+    assertEquals(3600, config.getTlsConfig().getSessionCacheConfig().getSessionTimeoutSeconds());
 
     wrapper.close();
   }
@@ -115,7 +116,7 @@ public class TlsSessionResumptionIT {
         AlternatorDynamoDbClient.builder()
             .endpointOverride(seedUri)
             .credentialsProvider(IntegrationTestConfig.CREDENTIALS)
-            .withTlsSessionCacheConfig(TlsSessionCacheConfig.disabled())
+            .withTlsConfig(IntegrationTestConfig.tlsConfig(TlsSessionCacheConfig.disabled()))
             .buildWithAlternatorAPI();
 
     // Verify client is still functional without session caching
@@ -125,7 +126,8 @@ public class TlsSessionResumptionIT {
     // Verify config was applied
     AlternatorConfig config = wrapper.getAlternatorConfig();
     assertFalse(
-        "TLS session cache should be disabled", config.getTlsSessionCacheConfig().isEnabled());
+        "TLS session cache should be disabled",
+        config.getTlsConfig().getSessionCacheConfig().isEnabled());
 
     wrapper.close();
   }
@@ -137,7 +139,7 @@ public class TlsSessionResumptionIT {
         AlternatorDynamoDbClient.builder()
             .endpointOverride(seedUri)
             .credentialsProvider(IntegrationTestConfig.CREDENTIALS)
-            .withTlsSessionCacheConfig(TlsSessionCacheConfig.getDefault())
+            .withTlsConfig(IntegrationTestConfig.tlsConfig())
             .buildWithAlternatorAPI();
 
     DynamoDbClient client = wrapper.getClient();
@@ -174,7 +176,7 @@ public class TlsSessionResumptionIT {
         AlternatorDynamoDbClient.builder()
             .endpointOverride(seedUri)
             .credentialsProvider(IntegrationTestConfig.CREDENTIALS)
-            .withTlsSessionCacheConfig(tlsConfig)
+            .withTlsConfig(IntegrationTestConfig.tlsConfig(tlsConfig))
             .withCompressionAlgorithm(RequestCompressionAlgorithm.GZIP)
             .withMinCompressionSizeBytes(512)
             .buildWithAlternatorAPI();
@@ -185,7 +187,7 @@ public class TlsSessionResumptionIT {
 
     // Verify both configs are applied
     AlternatorConfig config = wrapper.getAlternatorConfig();
-    assertTrue(config.getTlsSessionCacheConfig().isEnabled());
+    assertTrue(config.getTlsConfig().getSessionCacheConfig().isEnabled());
     assertEquals(RequestCompressionAlgorithm.GZIP, config.getCompressionAlgorithm());
 
     wrapper.close();
@@ -198,7 +200,7 @@ public class TlsSessionResumptionIT {
         AlternatorDynamoDbClient.builder()
             .endpointOverride(seedUri)
             .credentialsProvider(IntegrationTestConfig.CREDENTIALS)
-            .withTlsSessionCacheConfig(TlsSessionCacheConfig.getDefault())
+            .withTlsConfig(IntegrationTestConfig.tlsConfig())
             .withOptimizeHeaders(true)
             .buildWithAlternatorAPI();
 
@@ -208,7 +210,7 @@ public class TlsSessionResumptionIT {
 
     // Verify both configs are applied
     AlternatorConfig config = wrapper.getAlternatorConfig();
-    assertTrue(config.getTlsSessionCacheConfig().isEnabled());
+    assertTrue(config.getTlsConfig().getSessionCacheConfig().isEnabled());
     assertTrue(config.isOptimizeHeaders());
 
     wrapper.close();
@@ -221,7 +223,7 @@ public class TlsSessionResumptionIT {
         AlternatorDynamoDbClient.builder()
             .endpointOverride(seedUri)
             .credentialsProvider(IntegrationTestConfig.CREDENTIALS)
-            .withTlsSessionCacheConfig(TlsSessionCacheConfig.getDefault())
+            .withTlsConfig(IntegrationTestConfig.tlsConfig())
             .withRoutingScope(ClusterScope.create())
             .buildWithAlternatorAPI();
 
@@ -247,13 +249,14 @@ public class TlsSessionResumptionIT {
             .endpointOverride(seedUri)
             .credentialsProvider(IntegrationTestConfig.CREDENTIALS)
             .withRoutingScope(ClusterScope.create())
-            .withTlsSessionCacheConfig(tlsConfig)
+            .withTlsConfig(IntegrationTestConfig.tlsConfig(tlsConfig))
             .buildWithAlternatorAPI();
 
     // Verify config was applied
     AlternatorConfig appliedConfig = wrapper.getAlternatorConfig();
-    assertEquals(150, appliedConfig.getTlsSessionCacheConfig().getSessionCacheSize());
-    assertEquals(1800, appliedConfig.getTlsSessionCacheConfig().getSessionTimeoutSeconds());
+    assertEquals(150, appliedConfig.getTlsConfig().getSessionCacheConfig().getSessionCacheSize());
+    assertEquals(
+        1800, appliedConfig.getTlsConfig().getSessionCacheConfig().getSessionTimeoutSeconds());
 
     wrapper.close();
   }
@@ -283,7 +286,8 @@ public class TlsSessionResumptionIT {
             .withSessionTimeoutSeconds(3600)
             .build();
 
-    SSLContext sslContext = TlsContextFactory.createSslContext(config);
+    SSLContext sslContext =
+        TlsContextFactory.createSslContext(IntegrationTestConfig.tlsConfig(config));
     SSLSocketFactory socketFactory = sslContext.getSocketFactory();
 
     // Verify client-side session cache is configured correctly
@@ -346,7 +350,8 @@ public class TlsSessionResumptionIT {
   public void testTlsSessionNotReusedWhenDisabled() throws Exception {
     TlsSessionCacheConfig config = TlsSessionCacheConfig.disabled();
 
-    SSLContext sslContext = TlsContextFactory.createSslContext(config);
+    SSLContext sslContext =
+        TlsContextFactory.createSslContext(IntegrationTestConfig.tlsConfig(config));
     SSLSocketFactory socketFactory = sslContext.getSocketFactory();
 
     Set<String> sessionIds = new HashSet<>();

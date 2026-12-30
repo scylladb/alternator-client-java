@@ -92,6 +92,19 @@ public final class IntegrationTestConfig {
 
   private IntegrationTestConfig() {}
 
+  /** TLS configuration that trusts the generated integration-test CA. */
+  public static TlsConfig tlsConfig() {
+    return tlsConfig(null);
+  }
+
+  /** TLS configuration that trusts the test CA and applies session cache settings. */
+  public static TlsConfig tlsConfig(TlsSessionCacheConfig sessionCacheConfig) {
+    return TlsConfig.builder()
+        .withCaCertPath(CA_CERT_PATH)
+        .withSessionCacheConfig(sessionCacheConfig)
+        .build();
+  }
+
   /** Returns parameterized data for {@code @Parameters} — one entry per protocol (HTTP, HTTPS). */
   public static Collection<Object[]> httpAndHttpsEndpoints() {
     return Arrays.asList(

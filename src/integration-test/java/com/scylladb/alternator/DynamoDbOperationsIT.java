@@ -109,6 +109,7 @@ public class DynamoDbOperationsIT {
     AlternatorDynamoDbClientWrapper wrapper =
         AlternatorDynamoDbClient.builder()
             .endpointOverride(seedUri)
+            .withTlsConfig(IntegrationTestConfig.tlsConfig())
             .credentialsProvider(IntegrationTestConfig.CREDENTIALS)
             .buildWithAlternatorAPI();
 
@@ -181,6 +182,7 @@ public class DynamoDbOperationsIT {
     AlternatorDynamoDbAsyncClientWrapper wrapper =
         AlternatorDynamoDbAsyncClient.builder()
             .endpointOverride(seedUri)
+            .withTlsConfig(IntegrationTestConfig.tlsConfig())
             .credentialsProvider(IntegrationTestConfig.CREDENTIALS)
             .buildWithAlternatorAPI();
 
@@ -263,6 +265,7 @@ public class DynamoDbOperationsIT {
     AlternatorDynamoDbClientWrapper wrapper =
         AlternatorDynamoDbClient.builder()
             .endpointOverride(seedUri)
+            .withTlsConfig(IntegrationTestConfig.tlsConfig())
             .credentialsProvider(IntegrationTestConfig.CREDENTIALS)
             .buildWithAlternatorAPI();
 

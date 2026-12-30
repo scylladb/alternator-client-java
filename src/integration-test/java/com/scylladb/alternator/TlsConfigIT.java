@@ -27,6 +27,7 @@ import java.nio.file.Path;
 import java.security.cert.X509Certificate;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLHandshakeException;
@@ -36,6 +37,8 @@ import javax.net.ssl.SSLSocketFactory;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
+import software.amazon.awssdk.core.retry.RetryPolicy;
 import software.amazon.awssdk.services.dynamodb.DynamoDbAsyncClient;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.ListTablesRequest;
@@ -701,12 +704,12 @@ public class TlsConfigIT {
   }
 
   // ==========================================================================
-  // Backwards Compatibility Tests
+  // Default Validation and Explicit Opt-Out Tests
   // ==========================================================================
 
   @Test
   @SuppressWarnings("deprecation")
-  public void testLegacyTlsSessionCacheConfigStillWorks() throws Exception {
+  public void testLegacyTlsSessionCacheConfigUsesSystemTrust() throws Exception {
     // Test that the deprecated withTlsSessionCacheConfig still works
     TlsSessionCacheConfig sessionConfig =
         TlsSessionCacheConfig.builder()
@@ -718,33 +721,71 @@ public class TlsConfigIT {
         AlternatorDynamoDbClient.builder()
             .endpointOverride(seedUri)
             .credentialsProvider(IntegrationTestConfig.CREDENTIALS)
+            .withNodeHealthDisabled()
+            .overrideConfiguration(
+                ClientOverrideConfiguration.builder()
+                    .retryPolicy(RetryPolicy.builder().numRetries(0).build())
+                    .build())
             .withTlsSessionCacheConfig(sessionConfig)
             .buildWithAlternatorAPI();
 
     List<URI> nodes = syncWrapper.getLiveNodes();
     assertFalse("Should have at least one node", nodes.isEmpty());
 
-    // The old API should still provide a working TLS config
-    AlternatorConfig config = syncWrapper.getAlternatorConfig();
-    assertNotNull(config.getTlsConfig());
+    TlsConfig config = syncWrapper.getAlternatorConfig().getTlsConfig();
+    assertFalse(config.isTrustAllCertificates());
+    assertTrue(config.isTrustSystemCaCerts());
+    assertTrue(config.isVerifyHostname());
+    assertEquals(100, config.getSessionCacheConfig().getSessionCacheSize());
+    assertEquals(1800, config.getSessionCacheConfig().getSessionTimeoutSeconds());
+    assertUntrustedServerRejected(syncWrapper.getClient());
   }
 
   @Test
-  public void testDefaultConfigIsTrustAll() throws Exception {
-    // Default behavior should be trust-all for backwards compatibility
+  public void testDefaultConfigUsesSystemTrust() throws Exception {
     syncWrapper =
         AlternatorDynamoDbClient.builder()
             .endpointOverride(seedUri)
             .credentialsProvider(IntegrationTestConfig.CREDENTIALS)
+            .withNodeHealthDisabled()
+            .overrideConfiguration(
+                ClientOverrideConfiguration.builder()
+                    .retryPolicy(RetryPolicy.builder().numRetries(0).build())
+                    .build())
             .buildWithAlternatorAPI();
 
     List<URI> nodes = syncWrapper.getLiveNodes();
     assertFalse("Should have at least one node", nodes.isEmpty());
 
-    AlternatorConfig config = syncWrapper.getAlternatorConfig();
-    assertTrue(
-        "Default TLS config should be trust-all for backwards compatibility",
-        config.getTlsConfig().isTrustAllCertificates());
+    TlsConfig config = syncWrapper.getAlternatorConfig().getTlsConfig();
+    assertFalse(config.isTrustAllCertificates());
+    assertTrue(config.isTrustSystemCaCerts());
+    assertTrue(config.isVerifyHostname());
+    assertUntrustedServerRejected(syncWrapper.getClient());
+  }
+
+  @Test
+  public void testDefaultAsyncConfigUsesSystemTrust() throws Exception {
+    asyncWrapper =
+        AlternatorDynamoDbAsyncClient.builder()
+            .endpointOverride(seedUri)
+            .credentialsProvider(IntegrationTestConfig.CREDENTIALS)
+            .withNodeHealthDisabled()
+            .overrideConfiguration(
+                ClientOverrideConfiguration.builder()
+                    .retryPolicy(RetryPolicy.builder().numRetries(0).build())
+                    .build())
+            .buildWithAlternatorAPI();
+
+    TlsConfig config = asyncWrapper.getAlternatorConfig().getTlsConfig();
+    assertFalse(config.isTrustAllCertificates());
+    assertTrue(config.isTrustSystemCaCerts());
+    assertTrue(config.isVerifyHostname());
+    ExecutionException failure =
+        assertThrows(
+            ExecutionException.class,
+            () -> asyncWrapper.getClient().listTables().get(30, TimeUnit.SECONDS));
+    assertTlsHandshakeFailure(failure);
   }
 
   @Test
@@ -769,6 +810,20 @@ public class TlsConfigIT {
   // ==========================================================================
   // Helper Methods
   // ==========================================================================
+
+  private void assertUntrustedServerRejected(DynamoDbClient client) {
+    RuntimeException failure = assertThrows(RuntimeException.class, () -> client.listTables());
+    assertTlsHandshakeFailure(failure);
+  }
+
+  private void assertTlsHandshakeFailure(Throwable failure) {
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (cause instanceof SSLHandshakeException) {
+        return;
+      }
+    }
+    throw new AssertionError("Expected TLS rejection of the generated private CA", failure);
+  }
 
   /**
    * Creates a temporary PEM certificate file for testing.

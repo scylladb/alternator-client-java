@@ -80,6 +80,7 @@ public class AlternatorDynamoDbClientIT {
     RoutingScope scope = deriveRoutingScope(dc, rackName);
     return AlternatorDynamoDbClient.builder()
         .endpointOverride(seedUri)
+        .withTlsConfig(IntegrationTestConfig.tlsConfig())
         .credentialsProvider(IntegrationTestConfig.CREDENTIALS)
         .withRoutingScope(scope)
         .buildWithAlternatorAPI();
@@ -98,6 +99,7 @@ public class AlternatorDynamoDbClientIT {
   private AlternatorDynamoDbClientWrapper buildClient() {
     return AlternatorDynamoDbClient.builder()
         .endpointOverride(seedUri)
+        .withTlsConfig(IntegrationTestConfig.tlsConfig())
         .credentialsProvider(IntegrationTestConfig.CREDENTIALS)
         .buildWithAlternatorAPI();
   }
@@ -296,6 +298,7 @@ public class AlternatorDynamoDbClientIT {
     AlternatorDynamoDbClientWrapper wrapper =
         AlternatorDynamoDbClient.builder()
             .endpointOverride(seedUri)
+            .withTlsConfig(IntegrationTestConfig.tlsConfig())
             .credentialsProvider(IntegrationTestConfig.CREDENTIALS)
             .withRoutingScope(DatacenterScope.of(IntegrationTestConfig.DATACENTER, ClusterScope.create()))
             .withCompressionAlgorithm(RequestCompressionAlgorithm.GZIP)
@@ -346,6 +349,7 @@ public class AlternatorDynamoDbClientIT {
     DynamoDbClient client =
         AlternatorDynamoDbClient.builder()
             .endpointOverride(seedUri)
+            .withTlsConfig(IntegrationTestConfig.tlsConfig())
             .credentialsProvider(IntegrationTestConfig.CREDENTIALS)
             .overrideConfiguration(overrideConfig)
             .withCompressionAlgorithm(RequestCompressionAlgorithm.GZIP)
@@ -407,6 +411,7 @@ public class AlternatorDynamoDbClientIT {
     DynamoDbClient client =
         AlternatorDynamoDbClient.builder()
             .endpointOverride(seedUri)
+            .withTlsConfig(IntegrationTestConfig.tlsConfig())
             .credentialsProvider(IntegrationTestConfig.CREDENTIALS)
             .overrideConfiguration(overrideConfig)
             .withCompressionAlgorithm(RequestCompressionAlgorithm.GZIP)
@@ -451,6 +456,7 @@ public class AlternatorDynamoDbClientIT {
     DynamoDbClient client =
         AlternatorDynamoDbClient.builder()
             .endpointOverride(seedUri)
+            .withTlsConfig(IntegrationTestConfig.tlsConfig())
             .credentialsProvider(IntegrationTestConfig.CREDENTIALS)
             .overrideConfiguration(overrideConfig)
             .build();
@@ -487,6 +493,7 @@ public class AlternatorDynamoDbClientIT {
     DynamoDbClient client =
         AlternatorDynamoDbClient.builder()
             .endpointOverride(seedUri)
+            .withTlsConfig(IntegrationTestConfig.tlsConfig())
             .credentialsProvider(IntegrationTestConfig.CREDENTIALS)
             .overrideConfiguration(overrideConfig)
             .withResponseCompression(
@@ -525,6 +532,7 @@ public class AlternatorDynamoDbClientIT {
     DynamoDbClient client =
         AlternatorDynamoDbClient.builder()
             .endpointOverride(seedUri)
+            .withTlsConfig(IntegrationTestConfig.tlsConfig())
             .credentialsProvider(IntegrationTestConfig.CREDENTIALS)
             .overrideConfiguration(overrideConfig)
             .withResponseCompression(ResponseCompressionAlgorithm.DEFLATE)
@@ -558,6 +566,7 @@ public class AlternatorDynamoDbClientIT {
     DynamoDbClient client =
         AlternatorDynamoDbClient.builder()
             .endpointOverride(seedUri)
+            .withTlsConfig(IntegrationTestConfig.tlsConfig())
             .credentialsProvider(IntegrationTestConfig.CREDENTIALS)
             .overrideConfiguration(overrideConfig)
             .withOptimizeHeaders(true)
@@ -619,6 +628,7 @@ public class AlternatorDynamoDbClientIT {
     DynamoDbClient client =
         AlternatorDynamoDbClient.builder()
             .endpointOverride(seedUri)
+            .withTlsConfig(IntegrationTestConfig.tlsConfig())
             .credentialsProvider(IntegrationTestConfig.CREDENTIALS)
             .overrideConfiguration(overrideConfig)
             .withOptimizeHeaders(true)
@@ -666,6 +676,7 @@ public class AlternatorDynamoDbClientIT {
     DynamoDbClient client =
         AlternatorDynamoDbClient.builder()
             .endpointOverride(seedUri)
+            .withTlsConfig(IntegrationTestConfig.tlsConfig())
             .credentialsProvider(IntegrationTestConfig.CREDENTIALS)
             .overrideConfiguration(overrideConfig)
             .build();
@@ -716,6 +727,7 @@ public class AlternatorDynamoDbClientIT {
     DynamoDbClient client =
         AlternatorDynamoDbClient.builder()
             .endpointOverride(seedUri)
+            .withTlsConfig(IntegrationTestConfig.tlsConfig())
             .credentialsProvider(IntegrationTestConfig.CREDENTIALS)
             .overrideConfiguration(overrideConfig)
             .withOptimizeHeaders(true)

@@ -88,14 +88,14 @@ public final class TlsContextFactory {
    *   <li>Trust-all mode for development/testing
    * </ul>
    *
-   * @param config the TLS configuration
+   * @param config the TLS configuration, or null to use system CA certificates
    * @return a configured SSLContext
    * @throws RuntimeException if the SSL context cannot be created or certificates cannot be loaded
    * @since 1.0.9
    */
   public static SSLContext createSslContext(TlsConfig config) {
     if (config == null) {
-      config = TlsConfig.trustAll();
+      config = TlsConfig.systemDefault();
     }
 
     TrustManager[] trustManagers;
@@ -306,16 +306,15 @@ public final class TlsContextFactory {
    * <ul>
    *   <li>Uses TLSv1.3 protocol (preferred) or TLS (fallback) for session ticket support
    *   <li>Has session caching configured per the provided config
-   *   <li>Trusts all certificates (including self-signed)
+   *   <li>Validates certificates using the JVM default trust store
    * </ul>
    *
    * <p><b>Note:</b> TLS 1.3 session tickets require server-side support. In ScyllaDB, enable
    * session tickets via {@code alternator_encryption_options.enable_session_tickets: true} in
    * scylla.yaml.
    *
-   * <p><strong>Security Note:</strong> This method trusts all certificates including self-signed
-   * ones. For production deployments, use {@link #createSslContext(TlsConfig)} with properly
-   * configured CA certificates instead.
+   * <p>Use {@link #createSslContext(TlsConfig)} to configure custom CA certificates or explicitly
+   * select trust-all mode for development/testing.
    *
    * @param config the TLS session cache configuration
    * @return a configured SSLContext
@@ -324,8 +323,7 @@ public final class TlsContextFactory {
    */
   @Deprecated
   public static SSLContext createSslContext(TlsSessionCacheConfig config) {
-    TlsConfig tlsConfig =
-        TlsConfig.builder().withTrustAllCertificates(true).withSessionCacheConfig(config).build();
+    TlsConfig tlsConfig = TlsConfig.builder().withSessionCacheConfig(config).build();
     return createSslContext(tlsConfig);
   }
 

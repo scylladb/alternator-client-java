@@ -381,8 +381,8 @@ public class AlternatorConfig {
     // Use default TLS session cache config if not provided
     this.tlsSessionCacheConfig =
         tlsSessionCacheConfig != null ? tlsSessionCacheConfig : TlsSessionCacheConfig.getDefault();
-    // Use default TLS config (trust-all) if not provided - for backwards compatibility
-    this.tlsConfig = tlsConfig != null ? tlsConfig : TlsConfig.trustAll();
+    // Use system CA certificates and hostname verification when TLS is not configured
+    this.tlsConfig = tlsConfig != null ? tlsConfig : TlsConfig.systemDefault();
     this.keyRouteAffinityConfig = keyRouteAffinityConfig;
     this.activeRefreshIntervalMs =
         activeRefreshIntervalMs > 0 ? activeRefreshIntervalMs : DEFAULT_ACTIVE_REFRESH_INTERVAL_MS;
@@ -749,7 +749,7 @@ public class AlternatorConfig {
     private boolean userAgentEnabled = true;
     private boolean authenticationEnabled = true;
     private TlsSessionCacheConfig tlsSessionCacheConfig = null; // null means use default
-    private TlsConfig tlsConfig = null; // null means use default (trust-all for backwards compat)
+    private TlsConfig tlsConfig = null; // null means use system-default TLS
     private KeyRouteAffinityConfig keyRouteAffinityConfig = null;
     private long activeRefreshIntervalMs = DEFAULT_ACTIVE_REFRESH_INTERVAL_MS;
     private long idleRefreshIntervalMs = DEFAULT_IDLE_REFRESH_INTERVAL_MS;
@@ -1171,7 +1171,8 @@ public class AlternatorConfig {
      *     .build();
      * }</pre>
      *
-     * @param tlsConfig the TLS configuration, or null to use default (trust-all)
+     * @param tlsConfig the TLS configuration, or null to use system CA certificates and hostname
+     *     verification
      * @return this builder instance
      * @since 1.0.9
      */
@@ -1479,15 +1480,12 @@ public class AlternatorConfig {
 
       // Determine the effective TLS config:
       // 1. If tlsConfig is explicitly set, use it
-      // 2. If tlsSessionCacheConfig is set, create a trust-all config with that session config
-      // 3. Otherwise, use default trust-all config
+      // 2. If tlsSessionCacheConfig is set, use system trust with that session config
+      // 3. Otherwise, use system-default TLS
       TlsConfig effectiveTlsConfig = tlsConfig;
       if (effectiveTlsConfig == null && tlsSessionCacheConfig != null) {
         effectiveTlsConfig =
-            TlsConfig.builder()
-                .withTrustAllCertificates(true)
-                .withSessionCacheConfig(tlsSessionCacheConfig)
-                .build();
+            TlsConfig.builder().withSessionCacheConfig(tlsSessionCacheConfig).build();
       }
 
       return new AlternatorConfig(

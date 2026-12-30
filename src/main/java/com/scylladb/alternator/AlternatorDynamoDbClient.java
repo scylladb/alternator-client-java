@@ -363,7 +363,8 @@ public class AlternatorDynamoDbClient {
      * <p>The TLS configuration controls certificate validation, custom CA certificates, hostname
      * verification, and session caching settings.
      *
-     * @param tlsConfig the TLS configuration, or null to use default (trust-all)
+     * @param tlsConfig the TLS configuration, or null to use system CA certificates and hostname
+     *     verification
      * @return this builder instance
      * @since 1.0.9
      */
