@@ -2,7 +2,7 @@ name: Prepare signed release
 description: Select the validated commit and prepare and verify signed release history
 inputs:
   target-tag:
-    description: Source target (main or a compatible X.Y.Z tag)
+    description: Source target (main, a compatible X.Y.Z tag, or release-pr for a merged release PR)
     required: true
   release-version:
     description: Optional release version override (X.Y.Z)
@@ -47,6 +47,11 @@ runs:
             echo "::error::main advanced after validation; start a new release workflow."
             exit 1
           fi
+          git checkout -B main "$RELEASE_TARGET_COMMIT" --
+        elif [[ "$RELEASE_TARGET_TAG" == release-pr ]]; then
+          # The parent of a merged release PR; main may have moved on since.
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$RELEASE_TARGET_COMMIT" FETCH_HEAD
           git checkout -B main "$RELEASE_TARGET_COMMIT" --
         else
           git checkout --detach "$RELEASE_TARGET_COMMIT" --

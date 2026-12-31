@@ -1,7 +1,7 @@
 # Release notes
 
-The Release workflow publishes to Maven Central, pushes the signed release history
-and `X.Y.Z` tag, verifies the three library JARs and their detached signatures, then
+The Release workflow publishes to Maven Central, pushes the signed `X.Y.Z`
+release tag, verifies the three library JARs and their detached signatures, then
 creates a draft GitHub Release with generated notes. It publishes the draft only
 when all six uploads succeed. An existing draft or published release stops the
 helper without changing its assets or notes. See
@@ -34,7 +34,7 @@ skipped setup/classification attempts omission-label removal independently of
 checkout. Failures stay visible; API outages can prevent cleanup.
 Snapshot comparisons and serialized runs cannot make classification atomic.
 
-Before generating notes:
+Before merging a release pull request:
 
 1. Identify every PR since the previous release, including merged PRs predating
    this workflow. Inspect complete paginated file metadata, including rename
@@ -43,7 +43,7 @@ Before generating notes:
    `gh workflow run label-release-notes.yml --ref main -f pull_request=123`.
 3. Wait for success and confirm the collection and final verification log agree
    on head, base, count, snapshot hash, and the actual omission label.
-4. Recheck candidates immediately before generating notes. Reclassify changed
+4. Recheck candidates immediately before merging. Reclassify changed
    revisions, failures, and stale labels. Keep changes visible if their metadata
    is incomplete and inspect them manually.
 
@@ -51,4 +51,4 @@ Publication and classification are asynchronous. No release gate automatically
 waits for classification. Maintainers can correct labels after inspecting the
 same evidence; future runs reconcile them with the policy. Classification leaves
 already published notes unchanged. Do not rerun the Release workflow to recover
-an upload: a new dispatch prepares a new Maven version.
+an upload: it prepares and publishes the release again.
